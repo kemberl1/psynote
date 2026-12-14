@@ -51,12 +51,16 @@ func main() {
 	})
 
 	// PostgreSQL persistence (ОБЕЗЛИЧЕННАЯ история, docs/05).
+	// Retry on startup to survive VPS/Docker reboot races where gateway starts
+	// a few seconds before PostgreSQL finishes recovery (SQLSTATE 57P03 / ECONNREFUSED).
 	var repo store.Repository
 	var pgRepo *store.PgxRepository
 	if cfg.PostgresDSN != "" {
-		dbCtx, dbCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		pr, derr := store.NewPgxRepository(dbCtx, cfg.PostgresDSN)
-		dbCancel()
+		pr, derr := connectWithRetry(context.Background(), 15, 2*time.Second, func(ctx context.Context) (*store.PgxRepository, error) {
+			attemptCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			return store.NewPgxRepository(attemptCtx, cfg.PostgresDSN)
+		})
 		if derr != nil {
 			// Log the error type only (no DSN/password). Auth routes stay registered as 503.
 			slog.Error("postgres connect failed; auth/history/generate disabled",
@@ -156,4 +160,40 @@ func main() {
 	if err := srv.Shutdown(ctx); err != nil {
 		slog.Error("graceful shutdown failed", "error", err)
 	}
+}
+
+// connectWithRetry calls fn up to attempts times, waiting delay between failed
+// attempts. Used on startup so gateway survives PostgreSQL recovery after VPS
+// or Docker daemon reboots.
+func connectWithRetry[T any](
+	ctx context.Context,
+	attempts int,
+	delay time.Duration,
+	fn func(context.Context) (T, error),
+) (T, error) {
+	var zero T
+	if attempts < 1 {
+		attempts = 1
+	}
+	var lastErr error
+	for i := 1; i <= attempts; i++ {
+		val, err := fn(ctx)
+		if err == nil {
+			return val, nil
+		}
+		lastErr = err
+		if i == attempts {
+			break
+		}
+		slog.Warn("postgres connect attempt failed; retrying",
+			"attempt", i, "max_attempts", attempts, "retry_in", delay.String())
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return zero, ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return zero, lastErr
 }
