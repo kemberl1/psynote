@@ -15,9 +15,65 @@
 
 <h1 align="center">🧠 PsyNote</h1>
 <p align="center">
-  <b>RAG-система автоматизации медицинской документации для врачей-психиатров</b><br/>
-  Курсовой проект · ИТМО, курс «Go-разработчик» · 2025–2026
+  <b>Open-Source Privacy-by-Design Clinical Documentation Assistant for Child Psychiatrists</b><br/>
+  RAG-система автоматизации медицинской документации для врачей-психиатров · Live in production at <a href="https://psynotetech.ru">psynotetech.ru</a>
 </p>
+
+<p align="center">
+  <a href="https://psynotetech.ru">Live Demo / Prod</a> ·
+  <a href="#english-overview">English</a> ·
+  <a href="#-описание">Русский</a> ·
+  <a href="SECURITY.md">Security</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="LICENSE">MIT License</a> ·
+  <a href="https://github.com/kemberl1/psynote/releases">Releases</a>
+</p>
+
+---
+
+## English Overview
+
+**PsyNote** is an open-source (MIT), privacy-by-design web application that helps child psychiatrists draft structured clinical progress notes (daily diaries, 10-day evaluations, and batch multi-day notes) in **2–3 minutes** instead of spending **30–60% of their workday** on repetitive paperwork. It runs in production at **[psynotetech.ru](https://psynotetech.ru)** and is actively iterated on real clinician feedback.
+
+### Why PsyNote
+
+Generic cloud AI wrappers cannot be safely used with psychiatric records because they risk leaking sensitive patient personally identifiable information (PII) and fail to match department-specific clinical style. PsyNote solves both:
+
+- **5-Stage Fail-Closed PII Gate (Go):** An in-process anonymizer (`services/gateway/internal/anonymizer/`) strips names, dates, addresses, and institution names using stop-words, morphological FIO detection, institution dictionaries, regex detectors, and optional NER—blocking requests rather than leaking plaintext PII.
+- **Local Embeddings & Department-Style RAG (Python / Qdrant):** Embeddings (`multilingual-e5-large`) run locally inside the RAG service; Qdrant retrieves anonymized few-shot examples from the department's corpus so generated notes follow real clinical conventions.
+- **OpenAI-Compatible LLM with Automatic Fallback:** Only anonymized context is sent to the configured OpenAI-compatible LLM (`large → medium → small` fallback).
+- **Dynamic Clinical Questionnaire & DOCX Export:** Structured questionnaires in React 19 / TypeScript generate single or multi-day batch diaries and export directly to Word (`.docx`) via a zero-dependency Go OOXML writer.
+- **Zero-PII Storage & Argon2id Auth:** PostgreSQL stores only users, JWT sessions, metadata, and anonymized history; passwords use OWASP Argon2id hashing.
+
+### Architecture at a Glance
+
+| Component | Stack | Role |
+|---|---|---|
+| **API Gateway** | Go 1.23 (`net/http`, `pgx/v5`) | Auth (JWT + Argon2id), 5-stage fail-closed PII gate, RAG orchestration, DOCX export |
+| **RAG Service** | Python 3.12, FastAPI | Corpus ingestion, local `multilingual-e5-large` embeddings, Qdrant retrieval, prompt assembly & LLM fallback |
+| **Frontend** | React 19, Vite 6, TypeScript 5.7 | Dynamic questionnaire, single & batch diary workspace, history, admin panel, support chat |
+| **Storage** | PostgreSQL 16 + Qdrant v1.12 | Anonymized metadata/history (PostgreSQL) and anonymized style vectors (Qdrant) |
+
+### Quick Start & Tests
+
+```bash
+git clone https://github.com/kemberl1/psynote.git
+cd psynote
+cp .env.example .env
+docker compose up --build
+```
+
+Run the test suites across all three services:
+
+```bash
+cd services/gateway && go test ./... -v -count=1     # Go gateway & PII anonymizer
+cd services/rag && python -m pytest tests/ -v        # Python RAG & post-processing
+cd frontend && npm test                              # Vitest frontend unit tests
+```
+
+See [SECURITY.md](SECURITY.md) for the privacy/threat model and [CONTRIBUTING.md](CONTRIBUTING.md) to contribute. Full Russian documentation and 12 architecture design docs ([`docs/`](docs/README.md)) follow below.
+
+---
 
 <p align="center">
   <a href="https://psynotetech.ru">Прод</a> ·
@@ -126,7 +182,7 @@ PsyNote совмещает:
 | 🔒 **Многоуровневая анонимизация** | ✅ Этап 1 | 5 стадий: словари ФИО, regex дат/адресов, словари учреждений, NER, fail-closed гейт |
 | 🔄 **LLM-фолбэк** | ✅ Этап 4 | Автоматический fallback моделей: `large → medium → small` при ошибках/таймаутах |
 | 📄 **Экспорт Word** | ✅ Этап 6 | DOCX в формате корпусного сборника; одиночный и пакетный экспорт |
-| 🔐 **Аутентификация (JWT)** | ✅ Этап 5 | Access + Refresh токены, bcrypt-хеши паролей, middleware авторизации |
+| 🔐 **Аутентификация (JWT)** | ✅ Этап 5 | Access + Refresh токены, Argon2id-хеши паролей, middleware авторизации |
 | 👤 **Админ-панель** | ✅ Этап 5 | Управление врачами, просмотр статистики использования |
 | 📋 **История запросов** | ✅ Этап 5 | Сохранение и просмотр ранее сгенерированных дневников |
 | 📅 **Пакетная генерация** | ✅ | Дневники за период одним проходом; дни 10/20/30… → осмотр раз в 10 дней |
@@ -145,8 +201,8 @@ PsyNote совмещает:
 ### Шаг 1 — Клонировать и настроить окружение
 
 ```bash
-git clone https://github.com/<your-username>/PsyNote.git
-cd PsyNote
+git clone https://github.com/kemberl1/psynote.git
+cd psynote
 
 # Скопировать шаблон переменных окружения и заполнить секреты
 cp .env.example .env
@@ -189,7 +245,7 @@ docker compose down -v     # + удалить volume-данные (postgres, qdr
 ### Прод (врачи, HTTPS, автодеплой из `main`)
 
 - **Сайт:** [открыть PsyNote](https://psynotetech.ru)
-- **Вход:** `admin@aimed.local` (seed-пароль — в [`docs/12_deploy_timeweb.md`](docs/12_deploy_timeweb.md), смени после первого входа)
+- **Self-hosting (первый запуск):** начальные seed-учётки для собственного деплоя описаны в [`docs/12_deploy_timeweb.md`](docs/12_deploy_timeweb.md) — обязательно смени пароль сразу после первого входа
 - **Когда выкатилось:** каждый пуш в `main` → Coolify собирает, GitHub пишет [деплой](https://github.com/kemberl1/psynote/deployments) и [релиз](https://github.com/kemberl1/psynote/releases) со ссылкой на сайт
 
 Локальный `docker compose` — для разработки. Боевой стек: [`docker-compose.prod.yml`](docker-compose.prod.yml), фронт [`frontend/Dockerfile.prod`](frontend/Dockerfile.prod). Пошагово: [`docs/12_deploy_timeweb.md`](docs/12_deploy_timeweb.md).
@@ -294,7 +350,7 @@ PsyNote/
 │   │   ├── cmd/gateway/main.go      # Точка входа
 │   │   ├── internal/
 │   │   │   ├── anonymizer/          # 5-стадийный PII-гейт + словари
-│   │   │   ├── auth/                # JWT, bcrypt-пароли
+│   │   │   ├── auth/                # JWT, Argon2id-пароли
 │   │   │   ├── catalog/             # Управление опросниками (каталог)
 │   │   │   ├── config/              # Конфигурация из ENV
 │   │   │   ├── export/              # DOCX-генерация (OOXML)
@@ -349,7 +405,7 @@ PsyNote/
 | Пакет | Назначение | Почему Go |
 |---|---|---|
 | [`anonymizer/`](services/gateway/internal/anonymizer/) | 5-стадийный PII-гейт: словари ФИО/учреждений, regex-детекторы дат/адресов, FIO-детектор (морфология), NER-интеграция (Natasha) | Высокая производительность текстовых операций, `go:embed` для встраивания словарей в бинарь |
-| [`auth/`](services/gateway/internal/auth/) | JWT (HS256), bcrypt-хеширование паролей, access/refresh токены | `golang.org/x/crypto` — стандартный пакет Go для криптографии |
+| [`auth/`](services/gateway/internal/auth/) | JWT (HS256), Argon2id-хеширование паролей (OWASP), access/refresh токены | `golang.org/x/crypto/argon2` — стандартный пакет Go для криптографии |
 | [`export/`](services/gateway/internal/export/) | Генерация DOCX (XML) | Прямая сборка OOXML без внешних зависимостей |
 | [`handlers/`](services/gateway/internal/handlers/) | HTTP-хендлеры: `/api/v1/generate`, `/api/v1/auth/*`, `/api/v1/export/*`, `/api/v1/anonymize`, admin-эндпоинты, middleware (CORS, auth, admin) | `net/http` — стандартная библиотека, zero external deps |
 | [`ragclient/`](services/gateway/internal/ragclient/) | Клиент RAG-сервиса: проксирование генерации, ingestion, admin-операции | Контролируемые таймауты, retry-логика |
@@ -362,7 +418,7 @@ PsyNote/
 ```
 go 1.23
 github.com/jackc/pgx/v5 v5.7.1     # PostgreSQL driver
-golang.org/x/crypto v0.27.0        # bcrypt
+golang.org/x/crypto v0.27.0        # Argon2id password hashing
 ```
 
 ### Запуск тестов Go
@@ -379,11 +435,11 @@ cd services/gateway && go test ./... -v
 |---|---|---|
 | **Анонимизация PII** | 5-стадийный пайплайн: стоп-слова → FIO → учреждения → regex → NER; fail-closed (при сомнении — блокировать) | [`docs/04_anonymization.md`](docs/04_anonymization.md) |
 | **Изоляция данных** | Корпус монтирован `:ro`; ПДн НИКОГДА не попадают в PostgreSQL, Qdrant, логи, git | [`docs/05_data_model.md`](docs/05_data_model.md) |
-| **Аутентификация** | JWT HS256, access (15 мин) + refresh (30 дней), bcrypt-хеши паролей | [`docs/09_security_privacy.md`](docs/09_security_privacy.md) |
+| **Аутентификация** | JWT HS256, access (15 мин) + refresh (30 дней), Argon2id-хеши паролей | [`docs/09_security_privacy.md`](docs/09_security_privacy.md) |
 | **Авторизация** | Middleware: обычный врач / администратор (role-based) | [`docs/09_security_privacy.md`](docs/09_security_privacy.md) |
 | **Секреты** | Хранятся в `.env` (НЕ в коде/репозитории); `.env` исключён из git | [`.gitignore`](.gitignore) |
 | **CORS** | Конфигурируемый origin (по умолчанию — localhost frontend) | [`.env.example`](.env.example) |
-| **LLM-выход** | В облако (Gemini) уходит **только обезличённый текст** | [`docs/04_anonymization.md`](docs/04_anonymization.md) §1 |
+| **LLM-выход** | В облако (OpenAI-совместимый LLM / DeepSeek) уходит **только обезличённый текст** | [`docs/04_anonymization.md`](docs/04_anonymization.md) §1 |
 
 ---
 
@@ -486,7 +542,7 @@ cd frontend && npm test
 ```
 MIT License
 
-Copyright (c) 2025–2026 PsyNote contributors
+Copyright (c) 2025-2026 Valeriia Poiarkova and PsyNote contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -70,3 +70,7 @@ Thumbs.db
 !.vscode/extensions.json
 *.swp
 *.log
+
+# ─── Локальные файлы AI-агентов ──────────────────────────────────────────────
+.agent-memory/
+.claude/

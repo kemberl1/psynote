@@ -51,9 +51,9 @@
 
 ---
 
-## Связь с референс-проектом
+## Подключение LLM
 
-Паттерн подключения LLM (OpenAI SDK, base URL, Bearer-ключ, ретраи и абстрактный клиент) изучен и переиспользован из проекта `/Users/user/Desktop/hh_analyser`. По умолчанию используется DeepSeek с `LLM_BASE_URL=https://api.deepseek.com`; детали в [`03_rag_design.md`](03_rag_design.md) §9.
+Паттерн подключения LLM использует OpenAI-совместимый SDK (`base_url`, Bearer-ключ, ретраи и абстрактный клиент). По умолчанию используется DeepSeek с `LLM_BASE_URL=https://api.deepseek.com`; детали в [`03_rag_design.md`](03_rag_design.md) §9.
 
 ---
 
